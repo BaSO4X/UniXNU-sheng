@@ -23,8 +23,26 @@ def main():
     args = parser.parse_args()
     subprocess.run([sys.executable, str(DEVICE / 'scripts/extract-files.py'),
                     '--device', str(DEVICE)], check=True)
-    subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] /
-                                      'drivers/Ath12kWifi/tools/fetch-sources.py')], check=True)
+    #
+    # SHENG-3OS: macOS profile's components.include in board.toml does NOT list
+    # Ath12kWifi (see os_overrides."macos-27.3-26C5035r".components), so the Wi-Fi
+    # source fetch is not needed here.  The upstream lock is also currently stale:
+    #   freebsd: expected 95719d8a895bf8170851e9844d9b4092b1d2b6fe,
+    #            found    3eb35a58c777061124012cd868fda7e47771c022
+    # and fetch-sources.py exits non-zero on that mismatch, aborting the build.
+    # Only fetch when the Wi-Fi component is actually selected.
+    #
+    _board = tomllib.loads((DEVICE / 'board.toml').read_text())
+    _os_name = 'macos-27.3-26C5035r'
+    _components = (
+        _board.get('os_overrides', {}).get(_os_name, {}).get('components', {})
+        .get('include', _board.get('components', {}).get('include', []))
+    )
+    if any(str(c).startswith('Ath12kWifi') for c in _components):
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] /
+                                          'drivers/Ath12kWifi/tools/fetch-sources.py')], check=True)
+    else:
+        print('macOS profile does not include Ath12kWifi; skipping Wi-Fi source fetch.')
     ctx = Context(cli_parser().parse_args(['build', 'kernel', '-D', str(Path(__file__).resolve().parents[1]),
                                       '--os', 'macos-27']))
     prepare(ctx, ['kernel'])
